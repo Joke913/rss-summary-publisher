@@ -49,7 +49,7 @@ def publish(feed):
         url = os.environ['PUBLISH_URL']
         if not url.startswith('https://') or not url.endswith('/rss'):
             raise ValueError('Invalid URL')
-        data = json.dumps(dict(feed=feed, xml=xml), ensure_ascii=False).encode()
+        data = json.dumps(dict(feed=feed, xml=xml, trigger=os.getenv('TRIGGER','manual')), ensure_ascii=False).encode()
         header = 'X-Feed-Key: ' + os.environ['PUBLISH_KEY']
         config = 'header = "' + header + '"\n'
         # Keep the credential out of process arguments and error logs.
