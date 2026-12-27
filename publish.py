@@ -27,6 +27,16 @@ def summary(feed, raw):
             if field == 'title':
                 val = re.sub(r'\S+@\S+|(?:\+7|8)[\d ()-]{10,}|@[\w_]{4,}', '…', val)
             ET.SubElement(item, field).text = val[:500]
+        if feed == 'f':
+            # Only send known topic labels, never raw descriptions or contacts.
+            desc = re.sub('<[^>]+>', ' ', html.unescape(source.findtext('description', '')))
+            terms = ('Telegram', 'Mini App', 'Python', 'JavaScript', 'React', 'PHP',
+                     'WordPress', 'Tilda', 'Битрикс', 'Figma', 'HTML', 'CSS',
+                     'API', 'CRM', 'n8n', 'SEO', 'лендинг', 'бот', 'парсинг',
+                     'интернет-магазин', 'интеграция', 'автоматизация')
+            tags = [term for term in terms if re.search(r'\b' + re.escape(term) + r'\b', desc, re.I)]
+            if tags:
+                ET.SubElement(item, 'description').text = 'В описании · ' + ' · '.join(tags[:6])
         if feed == 'w':
             desc = re.sub('<[^>]+>', ' ', source.findtext('description', ''))
             price = re.search(r'Бюджет\s*:\s*([\d\sа-яА-Я₽.–-]{1,55}?руб)', desc)
