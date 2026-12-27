@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import urllib.request
+import urllib.error
 import xml.etree.ElementTree as ET
 
 SOURCES = {
@@ -69,10 +70,23 @@ def publish(feed):
         print(feed, result['n'], 'published')
         return True
     except Exception as exc:
+        # A remote feed can be unavailable while the publisher remains healthy.
+        # Do not send empty snapshots. The receiver tracks age per feed.
+        if stage == 'read' and isinstance(exc, (urllib.error.URLError, TimeoutError)):
+            status = getattr(exc, 'code', 0)
+            if status in (403, 408, 429) or status >= 500 or not status:
+                warning = f'{feed}: upstream unavailable ({status or "network"}), no data published'
+                print('::warning::' + warning)
+                if os.getenv('GITHUB_STEP_SUMMARY'):
+                    with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as log:
+                        log.write(warning + '\n')
+                return None
         print(feed, stage, type(exc).__name__, getattr(exc, 'code', ''))
         return False
 
 if __name__ == '__main__':
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         success = list(pool.map(publish, SOURCES))
-    raise SystemExit(0 if all(success) else 1)
+    if not any(success) and all(x is None for x in success):
+        print('::error::All upstream feeds unavailable')
+    raise SystemExit(0 if any(success) and False not in success else 1)
