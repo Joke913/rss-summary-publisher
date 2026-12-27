@@ -39,12 +39,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def publish(feed):
+    stage = 'read'
     try:
-        with urllib.request.urlopen(SOURCES[feed], timeout=30) as response:
+        request = urllib.request.Request(SOURCES[feed], headers={'User-Agent':'RSS-Summary-Publisher/1.0', 'Accept':'application/rss+xml, application/xml, text/xml'})
+        with urllib.request.urlopen(request, timeout=30) as response:
             xml = summary(feed, response.read(2000000))
         if os.environ.get('DRY_RUN'):
             print(feed, len(ET.fromstring(xml)), 'valid')
             return True
+        print(feed, 'validated', len(ET.fromstring(xml)))
+        stage = 'publish'
         url = os.environ['PUBLISH_URL']
         if not url.startswith('https://') or not url.endswith('/rss'):
             raise ValueError('Invalid URL')
@@ -58,7 +62,7 @@ def publish(feed):
         print(feed, result['n'], 'published')
         return True
     except Exception as exc:
-        print(feed, type(exc).__name__, getattr(exc, 'code', ''))
+        print(feed, stage, type(exc).__name__, getattr(exc, 'code', ''))
         return False
 
 if __name__ == '__main__':
