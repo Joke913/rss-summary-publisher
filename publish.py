@@ -4,6 +4,7 @@ import html
 import json
 import os
 import re
+import subprocess
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -34,10 +35,6 @@ def summary(feed, raw):
         raise ValueError('No valid records')
     return ET.tostring(root, encoding='unicode')
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
 def publish(feed):
     stage = 'read'
     try:
@@ -53,10 +50,20 @@ def publish(feed):
         if not url.startswith('https://') or not url.endswith('/rss'):
             raise ValueError('Invalid URL')
         data = json.dumps(dict(feed=feed, xml=xml), ensure_ascii=False).encode()
-        req = urllib.request.Request(url, data, {'Content-Type':'application/json',
-                                                'X-Feed-Key':os.environ['PUBLISH_KEY']})
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as r:
-            result = json.load(r)
+        header = 'X-Feed-Key: ' + os.environ['PUBLISH_KEY']
+        config = 'header = "' + header + '"\n'
+        # Keep the credential out of process arguments and error logs.
+        import tempfile
+        with tempfile.TemporaryFile() as stream:
+            stream.write(data)
+            stream.seek(0)
+            fd = stream.fileno()
+            response = subprocess.run(
+                ['curl', '-fsS', '--max-time', '40', '--retry', '2',
+                 '-K', '-', '-H', 'Content-Type: application/json',
+                 '--data-binary', '@/dev/fd/' + str(fd), url],
+                input=config.encode(), stdout=subprocess.PIPE, pass_fds=(fd,), check=True)
+        result = json.loads(response.stdout)
         if result.get('error') or not result.get('n'):
             raise ValueError('Ingestion failed')
         print(feed, result['n'], 'published')
