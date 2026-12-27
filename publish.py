@@ -16,7 +16,7 @@ SOURCES = {
 
 def summary(feed, raw):
     root = ET.Element('channel')
-    for source in ET.fromstring(raw).findall('channel/item')[:50]:
+    for source in ET.fromstring(raw).findall('channel/item')[:95]:
         link = source.findtext('link', '')
         prefix = 'https://www.fl.ru/projects/' if feed == 'f' else 'https://workspace.ru/tenders/'
         if not link.startswith(prefix) or not source.findtext('pubDate'):
