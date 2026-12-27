@@ -1,0 +1,67 @@
+"""Validate two public RSS feeds and publish a minimal XML summary."""
+import concurrent.futures
+import html
+import json
+import os
+import re
+import urllib.request
+import xml.etree.ElementTree as ET
+
+SOURCES = {
+    'f': 'https://www.fl.ru/rss/projects.xml',
+    'w': 'https://workspace.ru/tenders/rss/',
+}
+
+def summary(feed, raw):
+    root = ET.Element('channel')
+    for source in ET.fromstring(raw).findall('channel/item')[:50]:
+        link = source.findtext('link', '')
+        prefix = 'https://www.fl.ru/projects/' if feed == 'f' else 'https://workspace.ru/tenders/'
+        if not link.startswith(prefix) or not source.findtext('pubDate'):
+            continue
+        item = ET.SubElement(root, 'item')
+        for field in ('title', 'link', 'category', 'pubDate'):
+            val = html.unescape(source.findtext(field, ''))
+            if field == 'title':
+                val = re.sub(r'\S+@\S+|(?:\+7|8)[\d ()-]{10,}|@[\w_]{4,}', '…', val)
+            ET.SubElement(item, field).text = val[:500]
+        if feed == 'w':
+            desc = re.sub('<[^>]+>', ' ', source.findtext('description', ''))
+            price = re.search(r'Бюджет\s*:\s*([\d\sа-яА-Я₽.–-]{1,55}?руб)', desc)
+            if price:
+                ET.SubElement(item, 'description').text = price[0]
+    if not len(root):
+        raise ValueError('No valid records')
+    return ET.tostring(root, encoding='unicode')
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+def publish(feed):
+    try:
+        with urllib.request.urlopen(SOURCES[feed], timeout=30) as response:
+            xml = summary(feed, response.read(2000000))
+        if os.environ.get('DRY_RUN'):
+            print(feed, len(ET.fromstring(xml)), 'valid')
+            return True
+        url = os.environ['PUBLISH_URL']
+        if not url.startswith('https://') or not url.endswith('/rss'):
+            raise ValueError('Invalid URL')
+        data = json.dumps(dict(feed=feed, xml=xml), ensure_ascii=False).encode()
+        req = urllib.request.Request(url, data, {'Content-Type':'application/json',
+                                                'X-Feed-Key':os.environ['PUBLISH_KEY']})
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as r:
+            result = json.load(r)
+        if result.get('error') or not result.get('n'):
+            raise ValueError('Ingestion failed')
+        print(feed, result['n'], 'published')
+        return True
+    except Exception as exc:
+        print(feed, type(exc).__name__, getattr(exc, 'code', ''))
+        return False
+
+if __name__ == '__main__':
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        success = list(pool.map(publish, SOURCES))
+    raise SystemExit(0 if all(success) else 1)
